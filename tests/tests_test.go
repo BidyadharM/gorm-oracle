@@ -84,12 +84,10 @@ var oracleDSN = func() string {
 	if libDir == "" {
 		missing = append(missing, "GORM_ORACLEDB_LIBDIR")
 	}
-	if len(missing) > 0 {
-		log.Fatalf("Missing required environment variables: %v. Please set them to run the tests.", missing)
-	}
-	return `user="` + user + `" password="` + password + `"
-			connectString="` + connectString + `"
-			libDir="` + libDir + `"`
+	//if len(missing) > 0 {
+	//	log.Fatalf("Missing required environment variables: %v. Please set them to run the tests.", missing)
+	//}
+	return "hibernate_orm_test/hibernate_orm_test@(description=(address=(protocol=tcp)(host=127.0.0.1)(port=1521))(connect_data=(service_name=freepdb1)))"
 }()
 
 func init() {

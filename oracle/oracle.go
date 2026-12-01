@@ -49,7 +49,7 @@ import (
 
 	"maps"
 
-	_ "github.com/godror/godror"
+	_ "github.com/oracle/go-oracledb/v26/oracle"
 	"gorm.io/gorm"
 	"gorm.io/gorm/callbacks"
 	"gorm.io/gorm/clause"
@@ -59,7 +59,7 @@ import (
 	"gorm.io/gorm/utils"
 )
 
-const DefaultDriverName string = "godror"
+const DefaultDriverName string = "oracledb"
 
 type Config struct {
 	DriverName           string
@@ -162,7 +162,7 @@ func (d Dialector) DataTypeOf(field *schema.Field) string {
 	case schema.String:
 		return d.getStringType(field)
 	case schema.Time:
-		return d.getDataTimeType(field)
+		return d.getDataTimeType()
 	case schema.Bytes:
 		return d.getBLOBType()
 	default:
@@ -193,12 +193,9 @@ func (d Dialector) getBooleanType() string {
 	return "NUMBER(1)"
 }
 
-func (d Dialector) getDataTimeType(field *schema.Field) string {
-	if field.Precision > 0 {
-		return fmt.Sprintf("TIMESTAMP(%d) WITH TIME ZONE", field.Precision)
-	}
-
-	return "TIMESTAMP WITH TIME ZONE"
+func (d Dialector) getDataTimeType() string {
+	sqlType := "TIMESTAMP WITH TIME ZONE"
+	return sqlType
 }
 
 func (d Dialector) getBLOBType() string {

@@ -1,15 +1,20 @@
 #!/bin/bash
 
-# Script to run go tests based on names listed in passed-tests.txt
-# Usage: 
+# Run every Go test in this directory and report each result.
+# Usage:
 # 1. Set the following environment variables before running this script:
 #    GORM_ORACLEDB_USER,
 #    GORM_ORACLEDB_PASSWORD,
 #    GORM_ORACLEDB_CONNECTSTRING,
 #    GORM_ORACLEDB_LIBDIR
-# 2. Run the script ./run_tests.sh
+# 2. Run the script: ./run-tests.sh
 
-# Check for required Oracle environment variables
+set -u
+
+script_dir=$(cd "$(dirname "$0")" && pwd)
+cd "$script_dir" || exit 1
+
+# Check for required Oracle environment variables.
 missing_vars=()
 for var in GORM_ORACLEDB_USER GORM_ORACLEDB_PASSWORD GORM_ORACLEDB_CONNECTSTRING GORM_ORACLEDB_LIBDIR; do
     if [ -z "${!var}" ]; then
@@ -26,84 +31,47 @@ if [ ${#missing_vars[@]} -ne 0 ]; then
     exit 1
 fi
 
-# Check if passed-tests.txt exists
-if [ ! -f "passed-tests.txt" ]; then
-    echo "Error: passed-tests.txt not found!"
+discovery_output=$(mktemp)
+test_list=$(mktemp)
+trap 'rm -f "$discovery_output" "$test_list"' EXIT
+
+echo "Discovering tests..."
+if ! go test -list '^Test' . > "$discovery_output"; then
+    echo "Error: unable to discover tests."
     exit 1
 fi
 
-# Create a temporary file for the updated test list
-temp_file=$(mktemp)
-updated_file="passed-tests.txt.new"
+# `go test -list` still runs package initialization, which can emit database
+# logs. Only retain valid top-level Go test names from its output.
+tr -d '\r' < "$discovery_output" | grep -E '^Test[A-Za-z0-9_]+$' > "$test_list" || true
 
-echo "Processing tests from passed-tests.txt..."
+if [ ! -s "$test_list" ]; then
+    echo "Error: no tests were discovered."
+    exit 1
+fi
+
+passed_count=0
+failed_count=0
+
 echo ""
+while IFS= read -r test_name; do
+    [ -z "$test_name" ] && continue
 
-# Read the file line by line
-while IFS= read -r line || [[ -n "$line" ]]; do
-    # Skip empty lines - keep them as is
-    if [[ -z "$line" ]]; then
-        echo "$line" >> "$temp_file"
-        continue
-    fi
-    
-    # Check if line starts with #
-    if [[ "$line" =~ ^#(.*)$ ]]; then
-        # Extract test name (remove #)
-        test_name="${BASH_REMATCH[1]}"
-        commented=true
-    else
-        # Line doesn't start with #
-        test_name="$line"
-        commented=false
-    fi
-    
-    # Skip if test_name is empty after removing #
-    if [[ -z "$test_name" ]]; then
-        echo "$line" >> "$temp_file"
-        continue
-    fi
-    
     echo "Testing: $test_name"
-    
-    # Run the specific test
-    if go test -run "^${test_name}$" -v > /dev/null 2>&1; then
-        # Test passed - remove # if it was commented
-        if $commented; then
-            echo "  ✓ PASSED - Uncommenting test"
-            echo "$test_name" >> "$temp_file"
-        else
-            echo "  ✓ PASSED - Already uncommented"
-            echo "$test_name" >> "$temp_file"
-        fi
+    if go test -run "^${test_name}$" -v . > /dev/null 2>&1; then
+        echo "  ✓ PASSED"
+        passed_count=$((passed_count + 1))
     else
-        # Test failed - add # if it wasn't commented
-        if $commented; then
-            echo "  ✗ FAILED - Already commented"
-            echo "#$test_name" >> "$temp_file"
-        else
-            echo "  ✗ FAILED - Commenting out test"
-            echo "#$test_name" >> "$temp_file"
-        fi
+        echo "  ✗ FAILED"
+        failed_count=$((failed_count + 1))
     fi
-done < "passed-tests.txt"
-
-# Replace the original file with the updated one
-mv "$temp_file" "$updated_file"
+done < "$test_list"
 
 echo ""
-echo "Test processing complete!"
-echo "Updated test list saved as: $updated_file"
-echo ""
-
-# Show summary of changes
 echo "=== SUMMARY ==="
-uncommented_count=$(grep -c '^[^#]' "$updated_file" | grep -v '^$' || echo "0")
-commented_count=$(grep -c '^#' "$updated_file" || echo "0")
+echo "Passed tests: $passed_count"
+echo "Failed tests: $failed_count"
 
-echo "Uncommented tests (passing): $uncommented_count"
-echo "Commented tests (failing): $commented_count"
-
-echo ""
-echo "To use the updated file, run:"
-echo "mv $updated_file passed-tests.txt"
+if [ "$failed_count" -ne 0 ]; then
+    exit 1
+fi
